@@ -21,7 +21,7 @@
 }
 ```
 
-`request` 是同一身份下的幂等键。`at` 使用 UTC Unix 秒，省略时取当前时间。`limit` 范围为 1 至 20。已验证身份可通过 `follows` 指向自己的上一条请求，查询词「还有呢」会沿用原问题，并读取当前词典、目录与授权。相同请求键不能用于不同的输入。批量查询发送到 `POST /api/find-pickup/batch`，请求体为 `{"queries":[...]}`，最多 24 条，整批使用同一个发布版号。
+`request` 是同一身份下的幂等键。`at` 使用 UTC Unix 秒，省略时取当前时间。`limit` 范围为 1 至 20。已验证身份可通过 `follows` 指向自己的上一条请求，查询词「还有呢」会沿用原问题，并读取当前词典、目录与授权。相同请求键不能用于不同的输入。批量查询发送到 `POST /api/find-pickup/batch`，请求体为 `{"queries":[...]}`，最多 24 条，整批使用同一个发布版号；响应在 `edition` 与 `decisions` 之外附带 `dispatch` 联合派车计划。`POST /api/dispatch` 接受同一请求体，只返回该批量响应（`edition`、`decisions`、`dispatch`）。
 
 | 请求字段 | JSON 类型 | 示例 |
 |---|---|---|
@@ -53,3 +53,17 @@
 本服务使用 `稀疏 TF-IDF 余弦` 文本检索和 `anchor` 辅助路径。每路先确定名次，再加总 `1 / (28 + rank)`。无权限和已停用记录不进入倒排集合。授权变动以当前时间和请求时间中较晚的时间核验，特征观测仍读取请求时点。每个返回结果附业务判定理由、来源和对象修订号。`metrics.considered` 等于 `eligible + withheld`，`rendered` 受结果数量上限约束。
 
 `status=insufficient_evidence` 表示没有可返回的业务结果。常见请求错误包括 `OBJECT_REQUIRED`、`REQUEST_ID_CONFLICT`、`EDITION_ADVANCED`。写请求和读取发布状态要求配置的操作员令牌，匿名查询只能使用读者权限，不能承接其他查询的会话上下文。
+
+## 批量联合派车（`dispatch`）
+
+`dispatch` 在整批每户的稀疏召回与 M5 业务裁决之上做联合分配，输入就是批量接口的同一批查询；整批只构造一个 `QuerySession`，因此召回、排位与派车只认同会话启动时的那一份生效车表（发布切换或回滚后，新批次读取新的 `head` 版号）。
+
+派车规则与输出约定：
+
+* 每户只在 `decisions[i]` 的 `allowed` 候选（即回执 `rows` 的完整未截断列表）中按管线排位选择车次；排名第 1 且直接入选记 `DISPATCH_PROMISED`，改派到排名更靠后的备选记 `DISPATCH_REASSIGNED`（`switched=true`，并给出更晚的 `wait_seconds`）。
+* 同一车次（车表记录键 `route`）多户的 `weight_kg` 合计不得超过 `fields.remaining_kg`、`volume_l` 合计不得超过 `fields.remaining_l`；超限即对该边记 `VEHICLE_CAPACITY_EXCEEDED`（附 `dimension/total/limit`），必须改派或留空。
+* 同车站点按单车证据的到达时刻排序顺接，作业时长沿用 `6 + floor*2 + ceil(volume_l/130)` 分钟（`floor` 为扣除电梯/路边交付后的有效楼层）；与既有预约区间（左闭右开）相交时顺移到预约结束，末单完工晚于记录 `closes` 记 `LOADING_EXCEEDS_PICKUP_WINDOW`。
+* `block` 封车目标在可见性阶段即被剔除，不进入候选；预约占用的时段只能避开，不能承诺进占用区间。
+* 目标优先级：承诺户数最多 → 优先保住只有一个可选车次的户（`single_option_*`）→ 稀缺加权 → 排名代价最小（尽量不换车）→ 总等待最短 → 确定的键序消歧。求解为带分支定界的精确搜索，`summary.exact_optimization=false` 表示触及节点预算并回退到确定性的稀缺优先贪心解。
+
+`dispatch` 响应主要字段：`edition`/`settings_stamp`/`consistency`（`effective_edition`、`candidate_editions`、`all_candidates_share_edition`）、`households`（每户需求与 `option_count`）、`assignments`（`request`、`route`、`rank`、`outcome`、`promised_window={opens,closes}`、`arrival/finish`、`wait_seconds`、`demand` 与车次负载证据）、`unassigned`（`reason` 取 `NO_RANKED_TRUCK`、`VEHICLE_CAPACITY_EXCEEDED`、`LOADING_EXCEEDS_PICKUP_WINDOW` 或 `DISPATCH_NO_FEASIBLE_TRUCK`，并附逐边 `blockers` 与 `recall_dispositions`）、`routes`（每车次的窗口、运力、合计负载/余量、顺接 `stops`、`last_finish`、`deadline_margin_seconds` 与既有 `reservations`）、`summary`（承诺/留空/改派计数、单可选户保护数、`rank_cost`、`total_wait_seconds`、搜索节点与原因计数）。

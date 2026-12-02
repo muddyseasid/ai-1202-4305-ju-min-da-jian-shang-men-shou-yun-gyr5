@@ -1,0 +1,33 @@
+{
+  "_comment": "批量派车示例：先执行 `PYTHONPATH=src python3 -m bulkyround bootstrap` 写入随附车表，再运行 `PYTHONPATH=src python3 -m bulkyround dispatch --input sample_data/dispatch-batch.json`。两户分别只有/首选 desk-a 与可走路边交付的 desk-b，整批计划会在同一份生效车表上给出每户可承诺时窗、车次与改派/留空原因。",
+  "queries": [
+    {
+      "request": "sample-dispatch-only-a",
+      "query": "约 拉旧家具",
+      "at": 1796176800,
+      "limit": 10,
+      "facts": {
+        "floor": 3,
+        "has_lift": false,
+        "weight_kg": 75.0,
+        "volume_l": 360,
+        "distance_km": 3.5,
+        "kerb_ok": false
+      }
+    },
+    {
+      "request": "sample-dispatch-flex",
+      "query": "约 拉旧家具",
+      "at": 1796176800,
+      "limit": 10,
+      "facts": {
+        "floor": 0,
+        "has_lift": false,
+        "weight_kg": 40.0,
+        "volume_l": 200,
+        "distance_km": 3.0,
+        "kerb_ok": true
+      }
+    }
+  ]
+}

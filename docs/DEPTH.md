@@ -13,6 +13,7 @@
 | M5 | 业务裁决 | 把候选裁决为可接受或排除，记录业务依据和必要的数值。 | `src/bulkyround/lift_constraints/service.py`、`src/bulkyround/lift_constraints/constraints_rules.py` | `tests/test_policy.py` |
 | M6 | 线上事件 | 把停用、授权、观测和预约事件绑定在对象修订与生效时刻上。 | `src/bulkyround/street_closures/service.py`、`src/bulkyround/street_closures/fold.py` | `tests/test_events.py` |
 | M7 | 响应记录 | 记载查询序号与裁决，产生可对账的结果及操作证据。 | `src/bulkyround/pickup_offer/service.py`、`src/bulkyround/pickup_offer/present.py` | `tests/test_receipt.py` |
+| M8 | 批量联合派车 | 在整批同版召回排位之上做稀缺优先的联合分配：合计运力、顺接收工、预约占槽与换车等待，输出每户可承诺时窗。 | `src/bulkyround/dispatch/contracts.py`、`src/bulkyround/dispatch/planner.py`、`src/bulkyround/dispatch/service.py`、`src/bulkyround/desk.py` | `tests/test_m8_batch_dispatch.py` |
 
 ## 运行约束与回归验证
 
@@ -28,5 +29,11 @@
 | TRAP-50 | 两条召回路径分数级差过大 | 采用秩融合，缩放后排序一致 | `src/bulkyround/service_radius/postings.py` | `tests/test_recall.py::TestRecall::test_rank_fusion_is_invariant_under_channel_scaling` |
 | TRAP-53 | 同批次其余请求有不同长度 | 按请求独立构造和裁决候选 | `src/bulkyround/pickup_offer/service.py` | `tests/test_receipt.py::TestReceipt::test_mixed_batch_matches_single_request` |
 | TRAP-54 | 词典更新时旧检索条目被复用 | 联动更新各阶段版本与输入指纹 | `src/bulkyround/collection_days/service.py` | `tests/test_receipt.py::TestReceipt::test_revision_invalidates_every_stage_and_returns_from_new_process` |
+| TRAP-55 | 各户都取排名最前车次挤掉唯一可选邻户 | 按可选数稀缺优先保护单可选户，有备选户改派次选车次，净增承诺户数 | `src/bulkyround/dispatch/planner.py` | `tests/test_m8_batch_dispatch.py::TestBatchDispatch::test_switching_flexible_household_saves_single_option_neighbor` |
+| TRAP-56 | 同车多户合计重量/容积超限 | 按车次记录聚合运力，超限边给出维度与合计值，改派或留空 | `src/bulkyround/dispatch/planner.py` | `tests/test_m8_batch_dispatch.py::TestBatchDispatch::test_joint_weight_and_volume_overflow_leaves_household_empty`、`test_joint_volume_overflow_is_also_enforced` |
+| TRAP-57 | 同车末单赶不上收工 | 多站顺接模拟到末单完工，晚于 `closes` 即判 `LOADING_EXCEEDS_PICKUP_WINDOW` | `src/bulkyround/dispatch/planner.py` | `tests/test_m8_batch_dispatch.py::TestBatchDispatch::test_last_stop_missing_close_forces_leave_empty` |
+| TRAP-58 | 已有预约/封车占掉时段仍被承诺 | 预约区间只可顺移避开、封车目标不进候选；顺移后超时则留空并留痕 | `src/bulkyround/dispatch/planner.py`、`src/bulkyround/dispatch/service.py` | `tests/test_m8_batch_dispatch.py::TestBatchDispatch::test_reservation_pushing_past_close_makes_household_unranked`、`test_blocked_truck_does_not_enter_batch_plan` |
+| TRAP-59 | 车表切换或回滚后批次混用版号 | 一个 `QuerySession` 锁定一份 `Edition`，计划附 `consistency.candidate_editions` | `src/bulkyround/desk.py`、`src/bulkyround/dispatch/service.py` | `tests/test_m8_batch_dispatch.py::TestBatchDispatch::test_publish_and_rollback_each_batch_uses_one_effective_table` |
+| TRAP-60 | 批量中含无检索证据/超长批次 | 零候选户安全留空并给命名原因；超过 24 条整批拒绝 | `src/bulkyround/dispatch/service.py`、`src/bulkyround/desk.py` | `tests/test_m8_batch_dispatch.py::TestBatchDispatch::test_blocked_truck_does_not_enter_batch_plan`、`test_batch_over_limit_is_rejected` |
 
-变动的完整示例在 `sample_data/truck-feed.json`。依次执行登记、发布、正常查询、线上事件、退化查询、增量发布及回滚，由 `demo` 在独立台账重放。
+变动的完整示例在 `sample_data/truck-feed.json`。依次执行登记、发布、正常查询、线上事件、退化查询、增量发布及回滚，由 `demo` 在独立台账重放；`demo` 返回的 `dispatch` 段在版号 1 的车表上追加一次两户联合派车，`sample_data/dispatch-batch.json` 可直接喂给 `bulkyround dispatch`。

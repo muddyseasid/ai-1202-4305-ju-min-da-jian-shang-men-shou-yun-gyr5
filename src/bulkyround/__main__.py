@@ -23,6 +23,10 @@ def parser():
     parser.add_argument('--db', default=os.environ.get('DESK_DB','state/catalog.sqlite3'), type=Path)
     actions = parser.add_subparsers(required=True)
     accept_document(actions.add_parser(COMMAND)).set_defaults(handler=ask)
+    dispatch_parser = accept_document(actions.add_parser('dispatch', aliases=('plan', 'batch-dispatch'),
+        help='对一批查询做整批联合派车，输出每户可承诺时窗'))
+    dispatch_parser.add_argument('--role',default='reader',choices=['reader','reviewer','operator'])
+    dispatch_parser.set_defaults(handler=dispatch_ask)
     for command, method in [('import','stage'),('publish','release'),('rollback','restore'),('signal','update')]:
         accept_document(actions.add_parser(command)).set_defaults(handler=write,method=method)
     for label,handler in [('status',state),('bootstrap',initial),('demo',walk)]:
@@ -51,6 +55,10 @@ def write(args):
 
 def ask(args):
     return Desk(args.db).lookup(load(args.input),principal(args.role))
+
+
+def dispatch_ask(args):
+    return Desk(args.db).dispatch_batch(load(args.input),principal(args.role))
 
 
 def walk(args):
